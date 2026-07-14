@@ -6,6 +6,7 @@ use codex_sandboxing::policy_transforms::merge_permission_profiles;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
+use std::ops::Deref;
 
 use super::AdditionalContextStore;
 use super::auto_compact_window::AutoCompactWindow;
@@ -15,6 +16,7 @@ use crate::context_manager::ContextManager;
 use crate::session::PreviousTurnSettings;
 use crate::session::session::SessionConfiguration;
 use crate::session::time_reminder::CurrentTimeReminderState;
+use crate::session::thread_working_state::ThreadWorkingStateRuntime;
 use crate::session_startup_prewarm::SessionStartupPrewarmHandle;
 use codex_protocol::protocol::RateLimitSnapshot;
 use codex_protocol::protocol::TokenUsage;
@@ -43,6 +45,7 @@ pub(crate) struct SessionState {
     pub(crate) pending_session_start_sources: VecDeque<codex_hooks::SessionStartSource>,
     granted_permissions_by_environment_id: HashMap<String, AdditionalPermissionProfile>,
     next_turn_is_first: bool,
+    pub(crate) thread_working_state: Option<ThreadWorkingStateRuntime>,
 }
 
 impl SessionState {
@@ -60,6 +63,9 @@ impl SessionState {
         auto_compact_window_ids: AutoCompactWindowIds,
     ) -> Self {
         let history = ContextManager::new();
+        let thread_working_state = session_configuration
+            .thread_working_state_enabled()
+            .then(ThreadWorkingStateRuntime::default);
         Self {
             session_configuration,
             history,
@@ -75,6 +81,7 @@ impl SessionState {
             pending_session_start_sources: VecDeque::new(),
             granted_permissions_by_environment_id: HashMap::new(),
             next_turn_is_first: true,
+            thread_working_state,
         }
     }
 
@@ -84,7 +91,16 @@ impl SessionState {
         I: IntoIterator,
         I::Item: std::ops::Deref<Target = ResponseItem>,
     {
-        self.history.record_items(items, policy);
+        let Some(runtime) = self.thread_working_state.as_mut() else {
+            self.history.record_items(items, policy);
+            return;
+        };
+        let items = items
+            .into_iter()
+            .map(|item| item.deref().clone())
+            .collect::<Vec<_>>();
+        self.history.record_items(items.iter(), policy);
+        runtime.archive.record_items(items.iter(), policy);
     }
 
     pub(crate) fn previous_turn_settings(&self) -> Option<PreviousTurnSettings> {
@@ -116,6 +132,12 @@ impl SessionState {
         items: Vec<ResponseItem>,
         reference_context_item: Option<TurnContextItem>,
     ) {
+        if let Some(runtime) = self.thread_working_state.as_mut()
+            && runtime.archive.raw_items().is_empty()
+            && !items.is_empty()
+        {
+            runtime.archive.replace(items.clone());
+        }
         self.history.replace(items);
         self.history
             .set_reference_context_item(reference_context_item);

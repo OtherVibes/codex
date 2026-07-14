@@ -111,6 +111,12 @@ pub(crate) struct SessionConfiguration {
 }
 
 impl SessionConfiguration {
+    pub(crate) fn thread_working_state_enabled(&self) -> bool {
+        self.original_config_do_not_use
+            .features
+            .enabled(Feature::ThreadWorkingState)
+    }
+
     pub(super) fn cwd(&self) -> &AbsolutePathBuf {
         &self.environments.legacy_fallback_cwd
     }

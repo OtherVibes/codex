@@ -143,6 +143,18 @@ impl ContextManager {
         self.items
     }
 
+    pub(crate) fn normalize_prompt_items(
+        items: Vec<ResponseItem>,
+        input_modalities: &[InputModality],
+    ) -> Vec<ResponseItem> {
+        let mut history = Self {
+            items,
+            ..Self::new()
+        };
+        history.normalize_history(input_modalities);
+        history.items
+    }
+
     /// Returns raw items in the history.
     pub(crate) fn raw_items(&self) -> &[ResponseItem] {
         &self.items

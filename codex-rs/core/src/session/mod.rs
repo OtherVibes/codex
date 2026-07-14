@@ -215,6 +215,8 @@ pub(crate) mod session;
 pub(crate) mod step_context;
 pub(crate) mod time_reminder;
 mod token_budget;
+pub(crate) mod thread_history;
+pub(crate) mod thread_working_state;
 pub(crate) mod turn;
 pub(crate) mod turn_context;
 mod world_state;

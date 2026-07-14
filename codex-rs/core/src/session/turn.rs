@@ -270,9 +270,18 @@ pub(crate) async fn run_turn(
 
             // Construct the input that we will send to the model.
             let sampling_request_input: Vec<ResponseItem> = async {
-                sess.clone_history()
-                    .await
-                    .for_prompt(&turn_context.model_info.input_modalities)
+                if turn_context
+                    .config
+                    .features
+                    .enabled(Feature::ThreadWorkingState)
+                {
+                    sess.thread_working_state_prompt(turn_context.as_ref(), world_state.as_ref())
+                        .await
+                } else {
+                    sess.clone_history()
+                        .await
+                        .for_prompt(&turn_context.model_info.input_modalities)
+                }
             }
             .instrument(trace_span!("run_turn.prepare_sampling_request_input"))
             .await;
@@ -457,6 +466,14 @@ pub(crate) async fn run_turn(
         }
     }
 
+    if last_agent_message.is_some()
+        && turn_context
+            .config
+            .features
+            .enabled(Feature::ThreadWorkingState)
+    {
+        super::thread_working_state::maintain_after_turn(sess.as_ref(), turn_context.as_ref()).await;
+    }
     Ok(last_agent_message)
 }
 
@@ -1143,6 +1160,13 @@ async fn run_sampling_request(
     let mut original_input = None;
     loop {
         let prompt_input = if let Some(input) = initial_input.take() {
+            input
+        } else if turn_context
+            .config
+            .features
+            .enabled(Feature::ThreadWorkingState)
+            && let Some(input) = original_input.clone()
+        {
             input
         } else {
             sess.clone_history()
